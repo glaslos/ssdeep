@@ -145,29 +145,45 @@ func hasCommonSubstring(s1, s2 string) bool {
 	if s1Len < rollingWindow || s2Len < rollingWindow {
 		return false
 	}
-	state := &rollingState{}
-	for i = 0; i < rollingWindow-1; i++ {
-		state.rollHash(s1[i])
-	}
-	for i = rollingWindow - 1; i < s1Len; i++ {
-		state.rollHash(s1[i])
-		h := state.rollSum()
-		hashes[i-(rollingWindow-1)] = h
-		filter[(h>>6)&7] |= 1 << (h & 63)
+	// The rolling hash of each 7-byte window, computed as rollHash does but
+	// with s[i-rollingWindow] as the byte that leaves the window.
+	var r1, r2, r3 uint32
+	for i = 0; i < s1Len; i++ {
+		c := uint32(s1[i])
+		var old uint32
+		if i >= rollingWindow {
+			old = uint32(s1[i-rollingWindow])
+		}
+		r2 += rollingWindow*c - r1
+		r1 += c - old
+		r3 = r3<<5 ^ c
+		if i >= rollingWindow-1 {
+			h := r1 + r2 + r3
+			hashes[i-(rollingWindow-1)] = h
+			filter[(h>>6)&7] |= 1 << (h & 63)
+		}
 	}
 	s1Len -= (rollingWindow - 1)
-	state.rollReset()
-	for j = 0; j < rollingWindow-1; j++ {
-		state.rollHash(s2[j])
-	}
-	for j = 0; j < s2Len-(rollingWindow-1); j++ {
-		state.rollHash(s2[j+(rollingWindow-1)])
-		var h = state.rollSum()
+	r1, r2, r3 = 0, 0, 0
+	for j = 0; j < s2Len; j++ {
+		c := uint32(s2[j])
+		var old uint32
+		if j >= rollingWindow {
+			old = uint32(s2[j-rollingWindow])
+		}
+		r2 += rollingWindow*c - r1
+		r1 += c - old
+		r3 = r3<<5 ^ c
+		if j < rollingWindow-1 {
+			continue
+		}
+		h := r1 + r2 + r3
 		if filter[(h>>6)&7]&(1<<(h&63)) == 0 {
 			continue
 		}
+		start := j - (rollingWindow - 1)
 		for i = 0; i < s1Len; i++ {
-			if hashes[i] == h && s1[i:i+rollingWindow] == s2[j:j+rollingWindow] {
+			if hashes[i] == h && s1[i:i+rollingWindow] == s2[start:start+rollingWindow] {
 				return true
 			}
 		}

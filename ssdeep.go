@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"math"
+	"math/bits"
 	"os"
 )
 
@@ -51,15 +52,6 @@ type rollingState struct {
 func (rs *rollingState) rollSum() uint32 {
 	return rs.h1 + rs.h2 + rs.h3
 }
-func (rs *rollingState) rollReset() {
-	rs.h1 = 0
-	rs.h2 = 0
-	rs.h3 = 0
-	rs.n = 0
-	for i := 0; i < len(rs.window); i++ {
-		rs.window[i] = 0
-	}
-}
 
 type ssdeepState struct {
 	rollingState rollingState
@@ -70,12 +62,15 @@ type ssdeepState struct {
 	// h1 and h2 hold the two running block hashes of every block, packed as
 	// eight 6-bit values (one per byte lane) in each word. Block i is in lane
 	// i&7 of word i>>3. Packing lets one sumHashLanes call update eight blocks.
-	h1, h2 [(numBlockhashes + 7) / 8]uint64
+	h1, h2 [laneWords]uint64
 }
 
 const (
-	laneLow6 = 0x3f3f3f3f3f3f3f3f
-	laneOnes = 0x0101010101010101
+	// laneWords has one word more than the blocks need, so writeTail can
+	// always keep words lo and lo+1 in registers.
+	laneWords = (numBlockhashes+7)/8 + 1
+	laneLow6  = 0x3f3f3f3f3f3f3f3f
+	laneOnes  = 0x0101010101010101
 )
 
 // sumHashLanes applies sumHash to 8 packed hash values at once.
@@ -86,11 +81,11 @@ func sumHashLanes(w, cb uint64) uint64 {
 	return (t ^ cb) & laneLow6
 }
 
-func getLane(w *[(numBlockhashes + 7) / 8]uint64, i int) byte {
+func getLane(w *[laneWords]uint64, i int) byte {
 	return byte(w[i>>3] >> (uint(i&7) * 8))
 }
 
-func setLane(w *[(numBlockhashes + 7) / 8]uint64, i int, v byte) {
+func setLane(w *[laneWords]uint64, i int, v byte) {
 	sh := uint(i&7) * 8
 	w[i>>3] = w[i>>3]&^(0xff<<sh) | uint64(v)<<sh
 }
@@ -145,17 +140,29 @@ func (state *ssdeepState) processByte(b byte) {
 
 	state.rollingState.rollHash(b)
 	rh := state.rollingState.rollSum()
-	if rh == math.MaxUint32 {
-		return
+	k, limit := triggerParams(state.bsizeMask)
+	if isTrigger(rh, k, limit) {
+		state.trigger(rh)
 	}
-	// rh % 2**N > 0 will match all rh % (3 * 2**N) > 0 but can use fast bitmask
-	if ((rh+1)/blockMin)&state.bsizeMask > 0 {
-		return
-	}
-	if (rh+1)%blockMin > 0 {
-		return
-	}
-	state.trigger(rh)
+}
+
+// inv3 is the multiplicative inverse of blockMin (3) modulo 2**32.
+const inv3 = 0xaaaaaaab
+
+// triggerParams returns the values isTrigger needs for the block size mask
+// mask, which is always 2**k - 1.
+func triggerParams(mask uint32) (k int, limit uint32) {
+	k = bits.OnesCount32(mask)
+	return k, uint32(math.MaxUint32 / (uint64(blockMin) << uint(k)))
+}
+
+// isTrigger reports whether rh+1 is a multiple of blockMin<<k and rh is not
+// math.MaxUint32, the condition for a possible block boundary.
+// x is a multiple of 3*2**k if and only if rotr(x*inv3, k) <= MaxUint32/(3*2**k)
+// (Hacker's Delight, 10-17). This replaces a division and a modulo by one
+// multiplication, one rotation and one compare.
+func isTrigger(rh uint32, k int, limit uint32) bool {
+	return bits.RotateLeft32((rh+1)*inv3, -k) <= limit && rh != math.MaxUint32
 }
 
 // trigger handles a rolling-hash trigger point: rh is a candidate block boundary.
@@ -211,26 +218,62 @@ type Reader interface {
 
 func (state *ssdeepState) Write(r []byte) (n int, err error) {
 	state.totalSize += uint64(len(r))
-	rs := state.rollingState
+	// The first bytes push out bytes of an earlier Write, which only the
+	// rolling window holds. After that, the byte leaving the window is r[i-7].
+	head := len(r)
+	if head > rollingWindow {
+		head = rollingWindow
+	}
+	for _, b := range r[:head] {
+		state.processByte(b)
+	}
+	if len(r) > head {
+		state.writeTail(r)
+	}
+	return len(r), nil
+}
+
+// writeTail processes r[rollingWindow:]. r[:rollingWindow] must already be
+// processed, so the window holds exactly those bytes.
+func (state *ssdeepState) writeTail(r []byte) {
+	rs := &state.rollingState
+	n0 := int(rs.n)
+	h1, h2, h3 := rs.h1, rs.h2, rs.h3
+	// The active blocks are almost always in words lo and lo+1. Keep these
+	// words in registers; only a wider range updates words in memory.
 	lo, hi := state.iStart>>3, (state.iEnd-1)>>3
-	mask := state.bsizeMask
-	for _, b := range r {
+	a0, a1, b0, b1 := state.h1[lo], state.h1[lo+1], state.h2[lo], state.h2[lo+1]
+	k, limit := triggerParams(state.bsizeMask)
+	for i := rollingWindow; i < len(r); i++ {
+		b := r[i]
 		cb := uint64(b&0x3f) * laneOnes
-		for w := lo; w <= hi; w++ {
+		a0, a1 = sumHashLanes(a0, cb), sumHashLanes(a1, cb)
+		b0, b1 = sumHashLanes(b0, cb), sumHashLanes(b1, cb)
+		for w := lo + 2; w <= hi; w++ {
 			state.h1[w] = sumHashLanes(state.h1[w], cb)
 			state.h2[w] = sumHashLanes(state.h2[w], cb)
 		}
-		rs.rollHash(b)
-		rh := rs.rollSum()
-		if rh == math.MaxUint32 || ((rh+1)/blockMin)&mask > 0 || (rh+1)%blockMin > 0 {
+		// Same steps as rollHash, with r[i-rollingWindow] as the old byte.
+		h2 += rollingWindow*uint32(b) - h1
+		h1 += uint32(b) - uint32(r[i-rollingWindow])
+		h3 = h3<<5 ^ uint32(b)
+		rh := h1 + h2 + h3
+		if !isTrigger(rh, k, limit) {
 			continue
 		}
+		state.h1[lo], state.h1[lo+1], state.h2[lo], state.h2[lo+1] = a0, a1, b0, b1
 		state.trigger(rh)
 		lo, hi = state.iStart>>3, (state.iEnd-1)>>3
-		mask = state.bsizeMask
+		a0, a1, b0, b1 = state.h1[lo], state.h1[lo+1], state.h2[lo], state.h2[lo+1]
+		k, limit = triggerParams(state.bsizeMask)
 	}
-	state.rollingState = rs
-	return len(r), nil
+	state.h1[lo], state.h1[lo+1], state.h2[lo], state.h2[lo+1] = a0, a1, b0, b1
+	rs.h1, rs.h2, rs.h3 = h1, h2, h3
+	// Byte r[j] goes to window slot (n0+j)%rollingWindow, as rollHash puts it.
+	for j := len(r) - rollingWindow; j < len(r); j++ {
+		rs.window[(n0+j)%rollingWindow] = r[j]
+	}
+	rs.n = uint32((n0 + len(r)) % rollingWindow)
 }
 
 // FuzzyReader computes the fuzzy hash of a Reader interface with a given input size.

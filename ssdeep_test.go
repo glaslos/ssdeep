@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"math"
 	"math/rand"
 	"os"
 	"testing"
@@ -254,3 +255,64 @@ func benchFuzzyBytes(b *testing.B, size int) {
 func BenchmarkFuzzyBytes64K(b *testing.B) { benchFuzzyBytes(b, 64<<10) }
 func BenchmarkFuzzyBytes1M(b *testing.B)  { benchFuzzyBytes(b, 1<<20) }
 func BenchmarkFuzzyBytes64M(b *testing.B) { benchFuzzyBytes(b, 64<<20) }
+
+// TestIsTrigger compares isTrigger with the plain division and modulo test.
+func TestIsTrigger(t *testing.T) {
+	r := rand.New(rand.NewSource(3))
+	for k := 0; k <= numBlockhashes-1; k++ {
+		mask := uint32(1)<<uint(k) - 1
+		kk, limit := triggerParams(mask)
+		require.Equal(t, k, kk)
+		want := func(rh uint32) bool {
+			return rh != math.MaxUint32 && ((rh+1)/blockMin)&mask == 0 && (rh+1)%blockMin == 0
+		}
+		check := func(rh uint32) {
+			if got := isTrigger(rh, kk, limit); got != want(rh) {
+				t.Fatalf("k=%d rh=%d: got %v, want %v", k, rh, got, want(rh))
+			}
+		}
+		d := uint64(blockMin) << uint(k)
+		for _, rh := range []uint32{0, 1, 2, 3, math.MaxUint32, math.MaxUint32 - 1, math.MaxUint32 - 2} {
+			check(rh)
+		}
+		for i := 0; i < 20000; i++ {
+			rh := r.Uint32()
+			check(rh)
+			// Values next to a multiple of blockMin<<k.
+			m := uint32((uint64(rh) / d) * d)
+			check(m - 2)
+			check(m - 1)
+			check(m)
+		}
+	}
+}
+
+// TestWriteChunks checks that the hash does not depend on how the input is
+// split into Write calls, also for calls shorter than the rolling window.
+func TestWriteChunks(t *testing.T) {
+	r := rand.New(rand.NewSource(5))
+	for _, size := range []int{5000, 70000, 1 << 20} {
+		data := make([]byte, size)
+		r.Read(data)
+		// Text-like data with many repeated bytes makes more triggers.
+		if size == 70000 {
+			for i := range data {
+				data[i] = "aab cd\n"[data[i]%7]
+			}
+		}
+		want, err := FuzzyBytes(data)
+		require.NoError(t, err)
+		for _, maxChunk := range []int{1, 3, 7, 8, 13, 4096} {
+			h := New()
+			for rest := data; len(rest) > 0; {
+				n := 1 + r.Intn(maxChunk)
+				if n > len(rest) {
+					n = len(rest)
+				}
+				h.Write(rest[:n])
+				rest = rest[n:]
+			}
+			require.Equal(t, want, string(h.Sum(nil)), "size %d, chunks up to %d bytes", size, maxChunk)
+		}
+	}
+}
