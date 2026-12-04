@@ -53,8 +53,5 @@ func TestHashWrite(t *testing.T) {
 	t.Logf("h2: %s", h2)
 
 	// compare hashes
-	diff := distance(string(h1.Sum(nil)), h2)
-	if diff != 0 {
-		t.Errorf("hashes differ by: %d", diff)
-	}
+	require.Equal(t, h2, string(h1.Sum(nil)))
 }

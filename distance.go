@@ -5,49 +5,26 @@ package ssdeep
 // Use of this source code is governed by a BSD-style
 // license that can be found in the LICENSE file.
 
-func distance(str1, str2 string) int {
-	var cost, lastdiag, olddiag int
-	s1 := []rune(str1)
-	s2 := []rune(str2)
+import "math/bits"
 
-	lenS1 := len(s1)
-	lenS2 := len(s2)
-
-	column := make([]int, lenS1+1)
-
-	for y := 1; y <= lenS1; y++ {
-		column[y] = y
+// distance returns the ssdeep edit distance between s1 and s2: insert and
+// delete cost 1, replace costs 2. With these costs the edit distance is
+// len(s1)+len(s2)-2*LCS(s1, s2), and LCS uses the bit-parallel method of
+// Hyyrö (2004). s1 must be at most 64 bytes long; scoreDistance makes sure
+// of this through hasCommonSubstring.
+func distance(s1, s2 string) int {
+	var peq [256]uint64
+	for i := 0; i < len(s1); i++ {
+		peq[s1[i]] |= 1 << uint(i)
 	}
-
-	for x := 1; x <= lenS2; x++ {
-		column[0] = x
-		lastdiag = x - 1
-		for y := 1; y <= lenS1; y++ {
-			olddiag = column[y]
-			cost = 0
-			if s1[y-1] != s2[x-1] {
-				// Replace costs 2 in ssdeep
-				cost = 2
-			}
-			column[y] = min(
-				column[y]+1,
-				column[y-1]+1,
-				lastdiag+cost)
-			lastdiag = olddiag
-		}
+	v := ^uint64(0)
+	for j := 0; j < len(s2); j++ {
+		u := v & peq[s2[j]]
+		v = (v + u) | (v - u)
 	}
-	return column[lenS1]
-}
-
-func min(a, b, c int) int {
-	if a < b {
-		if a < c {
-			return a
-		}
-	} else {
-		if b < c {
-			return b
-		}
+	lcs := bits.OnesCount64(^v & (1<<uint(len(s1)) - 1))
+	if len(s1) == 64 {
+		lcs = bits.OnesCount64(^v)
 	}
-	return c
+	return len(s1) + len(s2) - 2*lcs
 }

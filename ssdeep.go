@@ -67,14 +67,39 @@ type ssdeepState struct {
 	totalSize    uint64
 	bsizeMask    uint32
 	blocks       [numBlockhashes]blockHashState
+	// h1 and h2 hold the two running block hashes of every block, packed as
+	// eight 6-bit values (one per byte lane) in each word. Block i is in lane
+	// i&7 of word i>>3. Packing lets one sumHashLanes call update eight blocks.
+	h1, h2 [(numBlockhashes + 7) / 8]uint64
+}
+
+const (
+	laneLow6 = 0x3f3f3f3f3f3f3f3f
+	laneOnes = 0x0101010101010101
+)
+
+// sumHashLanes applies sumHash to 8 packed hash values at once.
+// (h*0x93)%64 == (h*19)%64 == (16h + 2h + h)%64; masking each term keeps
+// every lane below 0x100 so no carry crosses into the next lane.
+func sumHashLanes(w, cb uint64) uint64 {
+	t := ((w << 4) & 0x3030303030303030) + ((w << 1) & 0x3e3e3e3e3e3e3e3e) + w
+	return (t ^ cb) & laneLow6
+}
+
+func getLane(w *[(numBlockhashes + 7) / 8]uint64, i int) byte {
+	return byte(w[i>>3] >> (uint(i&7) * 8))
+}
+
+func setLane(w *[(numBlockhashes + 7) / 8]uint64, i int, v byte) {
+	sh := uint(i&7) * 8
+	w[i>>3] = w[i>>3]&^(0xff<<sh) | uint64(v)<<sh
 }
 
 type blockHashState struct {
-	hashString             []byte
-	blockSize              uint32
-	blockHash1, blockHash2 byte
-	tail1, tail2           byte
-	hasTail1, hasTail2     bool
+	hashString         []byte
+	blockSize          uint32
+	tail1, tail2       byte
+	hasTail1, hasTail2 bool
 }
 
 func newSSDEEPState() ssdeepState {
@@ -83,8 +108,10 @@ func newSSDEEPState() ssdeepState {
 	}
 	for i := range s.blocks {
 		s.blocks[i].blockSize = blockMin << i
-		s.blocks[i].blockHash1 = hashInit
-		s.blocks[i].blockHash2 = hashInit
+	}
+	for i := range s.h1 {
+		s.h1[i] = hashInit * laneOnes
+		s.h2[i] = hashInit * laneOnes
 	}
 	return s
 }
@@ -110,9 +137,10 @@ func (rs *rollingState) rollHash(c byte) {
 }
 
 func (state *ssdeepState) processByte(b byte) {
-	for i := state.iStart; i < state.iEnd; i++ {
-		state.blocks[i].blockHash1 = sumHash(b, state.blocks[i].blockHash1)
-		state.blocks[i].blockHash2 = sumHash(b, state.blocks[i].blockHash2)
+	cb := uint64(b&0x3f) * laneOnes
+	for w := state.iStart >> 3; w <= (state.iEnd-1)>>3; w++ {
+		state.h1[w] = sumHashLanes(state.h1[w], cb)
+		state.h2[w] = sumHashLanes(state.h2[w], cb)
 	}
 
 	state.rollingState.rollHash(b)
@@ -127,28 +155,31 @@ func (state *ssdeepState) processByte(b byte) {
 	if (rh+1)%blockMin > 0 {
 		return
 	}
+	state.trigger(rh)
+}
+
+// trigger handles a rolling-hash trigger point: rh is a candidate block boundary.
+func (state *ssdeepState) trigger(rh uint32) {
 
 	for i := state.iStart; i < state.iEnd; i++ {
 		block := &state.blocks[i]
 		if rh%block.blockSize == (block.blockSize - 1) {
 			if len(block.hashString) == 0 {
-				old := &state.blocks[state.iEnd-1]
 				if state.iEnd <= numBlockhashes-1 {
-					newb := &state.blocks[state.iEnd]
-					newb.blockHash1 = old.blockHash1
-					newb.blockHash2 = old.blockHash2
+					setLane(&state.h1, state.iEnd, getLane(&state.h1, state.iEnd-1))
+					setLane(&state.h2, state.iEnd, getLane(&state.h2, state.iEnd-1))
 					state.iEnd++
 				}
 			}
-			block.tail1 = block.blockHash1
-			block.tail2 = block.blockHash2
+			block.tail1 = getLane(&state.h1, i)
+			block.tail2 = getLane(&state.h2, i)
 			if len(block.hashString) < spamSumLength-1 {
 				block.hashString = append(block.hashString, block.tail1)
 				block.tail1 = 0
 				block.hasTail1 = false
-				block.blockHash1 = hashInit
+				setLane(&state.h1, i, hashInit)
 				if len(block.hashString) < halfspamSumLength {
-					block.blockHash2 = hashInit
+					setLane(&state.h2, i, hashInit)
 					block.tail2 = 0
 					block.hasTail2 = false
 				} else {
@@ -180,9 +211,25 @@ type Reader interface {
 
 func (state *ssdeepState) Write(r []byte) (n int, err error) {
 	state.totalSize += uint64(len(r))
+	rs := state.rollingState
+	lo, hi := state.iStart>>3, (state.iEnd-1)>>3
+	mask := state.bsizeMask
 	for _, b := range r {
-		state.processByte(b)
+		cb := uint64(b&0x3f) * laneOnes
+		for w := lo; w <= hi; w++ {
+			state.h1[w] = sumHashLanes(state.h1[w], cb)
+			state.h2[w] = sumHashLanes(state.h2[w], cb)
+		}
+		rs.rollHash(b)
+		rh := rs.rollSum()
+		if rh == math.MaxUint32 || ((rh+1)/blockMin)&mask > 0 || (rh+1)%blockMin > 0 {
+			continue
+		}
+		state.trigger(rh)
+		lo, hi = state.iStart>>3, (state.iEnd-1)>>3
+		mask = state.bsizeMask
 	}
+	state.rollingState = rs
 	return len(r), nil
 }
 
@@ -218,8 +265,10 @@ func (state *ssdeepState) digest() (string, error) {
 	}
 	var bl1 = state.blocks[i]
 	var bl2 = state.blocks[i+1]
+	var bl2Index = i + 1
 	if i >= state.iEnd-1 {
 		bl2 = state.blocks[i]
+		bl2Index = i
 		bl2.hashString = append([]byte{}, bl1.hashString...)
 	}
 	var rh = state.rollingState.rollSum()
@@ -229,8 +278,8 @@ func (state *ssdeepState) digest() (string, error) {
 	}
 
 	if rh != 0 {
-		bl1.hashString = append(bl1.hashString, bl1.blockHash1)
-		bl2.hashString = append(bl2.hashString, bl2.blockHash2)
+		bl1.hashString = append(bl1.hashString, getLane(&state.h1, i))
+		bl2.hashString = append(bl2.hashString, getLane(&state.h2, bl2Index))
 	} else {
 		if bl1.hasTail1 {
 			bl1.hashString = append(bl1.hashString, bl1.tail1)

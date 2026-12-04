@@ -173,39 +173,45 @@ func TestDigestLargeFile(t *testing.T) {
 		totalSize: 4500000000,
 		bsizeMask: 0,
 		blocks: [31]blockHashState{
-			{hashString: []uint8{45, 35}, blockSize: 3, blockHash1: 53, blockHash2: 53, tail1: 0, tail2: 0},
-			{hashString: nil, blockSize: 6, blockHash1: 39, blockHash2: 39, tail1: 0, tail2: 0},
-			{hashString: nil, blockSize: 12, blockHash1: 39, blockHash2: 39, tail1: 0, tail2: 0},
-			{hashString: nil, blockSize: 24, blockHash1: 39, blockHash2: 39, tail1: 0, tail2: 0},
-			{hashString: nil, blockSize: 48, blockHash1: 39, blockHash2: 39, tail1: 0, tail2: 0},
-			{hashString: nil, blockSize: 96, blockHash1: 39, blockHash2: 39, tail1: 0, tail2: 0},
-			{hashString: nil, blockSize: 192, blockHash1: 39, blockHash2: 39, tail1: 0, tail2: 0},
-			{hashString: nil, blockSize: 384, blockHash1: 39, blockHash2: 39, tail1: 0, tail2: 0},
-			{hashString: nil, blockSize: 768, blockHash1: 39, blockHash2: 39, tail1: 0, tail2: 0},
-			{hashString: nil, blockSize: 1536, blockHash1: 39, blockHash2: 39, tail1: 0, tail2: 0},
-			{hashString: nil, blockSize: 3072, blockHash1: 39, blockHash2: 39, tail1: 0, tail2: 0},
-			{hashString: nil, blockSize: 6144, blockHash1: 39, blockHash2: 39, tail1: 0, tail2: 0},
-			{hashString: nil, blockSize: 12288, blockHash1: 39, blockHash2: 39, tail1: 0, tail2: 0},
-			{hashString: nil, blockSize: 24576, blockHash1: 39, blockHash2: 39, tail1: 0, tail2: 0},
-			{hashString: nil, blockSize: 49152, blockHash1: 39, blockHash2: 39, tail1: 0, tail2: 0},
-			{hashString: nil, blockSize: 98304, blockHash1: 39, blockHash2: 39, tail1: 0, tail2: 0},
-			{hashString: nil, blockSize: 196608, blockHash1: 39, blockHash2: 39, tail1: 0, tail2: 0},
-			{hashString: nil, blockSize: 393216, blockHash1: 39, blockHash2: 39, tail1: 0, tail2: 0},
-			{hashString: nil, blockSize: 786432, blockHash1: 39, blockHash2: 39, tail1: 0, tail2: 0},
-			{hashString: nil, blockSize: 1572864, blockHash1: 39, blockHash2: 39, tail1: 0, tail2: 0},
-			{hashString: nil, blockSize: 3145728, blockHash1: 39, blockHash2: 39, tail1: 0, tail2: 0},
-			{hashString: nil, blockSize: 6291456, blockHash1: 39, blockHash2: 39, tail1: 0, tail2: 0},
-			{hashString: nil, blockSize: 12582912, blockHash1: 39, blockHash2: 39, tail1: 0, tail2: 0},
-			{hashString: nil, blockSize: 25165824, blockHash1: 39, blockHash2: 39, tail1: 0, tail2: 0},
-			{hashString: nil, blockSize: 50331648, blockHash1: 39, blockHash2: 39, tail1: 0, tail2: 0},
-			{hashString: nil, blockSize: 100663296, blockHash1: 39, blockHash2: 39, tail1: 0, tail2: 0},
-			{hashString: nil, blockSize: 201326592, blockHash1: 39, blockHash2: 39, tail1: 0, tail2: 0},
-			{hashString: nil, blockSize: 402653184, blockHash1: 39, blockHash2: 39, tail1: 0, tail2: 0},
-			{hashString: nil, blockSize: 805306368, blockHash1: 39, blockHash2: 39, tail1: 0, tail2: 0},
-			{hashString: nil, blockSize: 1610612736, blockHash1: 39, blockHash2: 39, tail1: 0, tail2: 0},
-			{hashString: nil, blockSize: 3221225472, blockHash1: 39, blockHash2: 39, tail1: 0, tail2: 0},
+			{hashString: []uint8{45, 35}, blockSize: 3, tail1: 0, tail2: 0},
+			{hashString: nil, blockSize: 6, tail1: 0, tail2: 0},
+			{hashString: nil, blockSize: 12, tail1: 0, tail2: 0},
+			{hashString: nil, blockSize: 24, tail1: 0, tail2: 0},
+			{hashString: nil, blockSize: 48, tail1: 0, tail2: 0},
+			{hashString: nil, blockSize: 96, tail1: 0, tail2: 0},
+			{hashString: nil, blockSize: 192, tail1: 0, tail2: 0},
+			{hashString: nil, blockSize: 384, tail1: 0, tail2: 0},
+			{hashString: nil, blockSize: 768, tail1: 0, tail2: 0},
+			{hashString: nil, blockSize: 1536, tail1: 0, tail2: 0},
+			{hashString: nil, blockSize: 3072, tail1: 0, tail2: 0},
+			{hashString: nil, blockSize: 6144, tail1: 0, tail2: 0},
+			{hashString: nil, blockSize: 12288, tail1: 0, tail2: 0},
+			{hashString: nil, blockSize: 24576, tail1: 0, tail2: 0},
+			{hashString: nil, blockSize: 49152, tail1: 0, tail2: 0},
+			{hashString: nil, blockSize: 98304, tail1: 0, tail2: 0},
+			{hashString: nil, blockSize: 196608, tail1: 0, tail2: 0},
+			{hashString: nil, blockSize: 393216, tail1: 0, tail2: 0},
+			{hashString: nil, blockSize: 786432, tail1: 0, tail2: 0},
+			{hashString: nil, blockSize: 1572864, tail1: 0, tail2: 0},
+			{hashString: nil, blockSize: 3145728, tail1: 0, tail2: 0},
+			{hashString: nil, blockSize: 6291456, tail1: 0, tail2: 0},
+			{hashString: nil, blockSize: 12582912, tail1: 0, tail2: 0},
+			{hashString: nil, blockSize: 25165824, tail1: 0, tail2: 0},
+			{hashString: nil, blockSize: 50331648, tail1: 0, tail2: 0},
+			{hashString: nil, blockSize: 100663296, tail1: 0, tail2: 0},
+			{hashString: nil, blockSize: 201326592, tail1: 0, tail2: 0},
+			{hashString: nil, blockSize: 402653184, tail1: 0, tail2: 0},
+			{hashString: nil, blockSize: 805306368, tail1: 0, tail2: 0},
+			{hashString: nil, blockSize: 1610612736, tail1: 0, tail2: 0},
+			{hashString: nil, blockSize: 3221225472, tail1: 0, tail2: 0},
 		},
 	}
+	for k := range state.blocks {
+		setLane(&state.h1, k, hashInit)
+		setLane(&state.h2, k, hashInit)
+	}
+	setLane(&state.h1, 0, 53)
+	setLane(&state.h2, 0, 53)
 	digest, err := state.digest()
 	require.NoError(t, err)
 	require.Equal(t, "3:tj1:n", digest)
@@ -230,3 +236,21 @@ func TestIsStartBlockFullNoOverflow(t *testing.T) {
 		require.True(t, state.isStartBlockFull(), "index %d: totalSize above the border", i)
 	}
 }
+
+// benchFuzzyBytes hashes size bytes of fixed pseudo-random data.
+func benchFuzzyBytes(b *testing.B, size int) {
+	data := make([]byte, size)
+	rand.New(rand.NewSource(1)).Read(data)
+	b.SetBytes(int64(size))
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		if _, err := FuzzyBytes(data); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
+func BenchmarkFuzzyBytes64K(b *testing.B) { benchFuzzyBytes(b, 64<<10) }
+func BenchmarkFuzzyBytes1M(b *testing.B)  { benchFuzzyBytes(b, 1<<20) }
+func BenchmarkFuzzyBytes64M(b *testing.B) { benchFuzzyBytes(b, 64<<20) }

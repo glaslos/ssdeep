@@ -147,3 +147,27 @@ func BenchmarkDistance(b *testing.B) {
 		distance(h1, h2)
 	}
 }
+
+// BenchmarkDistanceFull runs the full Distance on two hashes with a common substring.
+func BenchmarkDistanceFull(b *testing.B) {
+	h1 := "192:7DSC8olnoL1v/uawvbQD7XlZUFYzYyMb615NktYHF7dREN/JNnQrmhnUPI+/n2Y7:7DSC8olnoL1v/uawvbQD7XlZUFYzYyMb6"
+	h2 := "192:7DSC8olnoL1v/uawvbQD7XlZUFYzYyMb615NktYHF7dREN/JNnQrmhnUPI+/ngrr:7DSC8olnoL1v/uawvbQD7XlZUFYzYyMbx"
+	b.ReportAllocs()
+	for i := 0; i < b.N; i++ {
+		if _, err := Distance(h1, h2); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
+// BenchmarkDistanceNoMatch runs the full Distance on two hashes with no common substring.
+func BenchmarkDistanceNoMatch(b *testing.B) {
+	h1 := "192:7DSC8olnoL1v/uawvbQD7XlZUFYzYyMb615NktYHF7dREN/JNnQrmhnUPI+/n2Y7:7DSC8olnoL1v/uawvbQD7XlZUFYzYyMb6"
+	h2 := "192:abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789+/:abcdefghijklmnopqrstuvwxyzABCDEF"
+	b.ReportAllocs()
+	for i := 0; i < b.N; i++ {
+		if _, err := Distance(h1, h2); err != nil {
+			b.Fatal(err)
+		}
+	}
+}

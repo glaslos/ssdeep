@@ -62,22 +62,38 @@ func splitSsdeep(hash string) (int, string, string, error) {
 		return 0, "", "", ErrEmptyHash
 	}
 
-	parts := strings.Split(hash, ":")
-	if len(parts) != 3 {
+	i := strings.IndexByte(hash, ':')
+	if i < 0 {
 		return 0, "", "", ErrInvalidFormat
 	}
+	j := strings.IndexByte(hash[i+1:], ':')
+	if j < 0 || strings.IndexByte(hash[i+1+j+1:], ':') >= 0 {
+		return 0, "", "", ErrInvalidFormat
+	}
+	j += i + 1
 
-	blockSize, err := strconv.Atoi(parts[0])
+	blockSize, err := strconv.Atoi(hash[:i])
 	if err != nil {
 		return blockSize, "", "", fmt.Errorf("%s: %w", ErrInvalidFormat.Error(), err)
 	}
 
-	return blockSize, parts[1], parts[2], nil
+	return blockSize, hash[i+1 : j], hash[j+1:], nil
 }
 
 // eliminateSequences keeps at most three consecutive copies of a character,
 // as ssdeep does before it compares two hash parts.
 func eliminateSequences(s string) string {
+	// Fast path: most hashes have no run longer than three, so return s as is.
+	run := false
+	for i := 3; i < len(s); i++ {
+		if s[i] == s[i-1] && s[i] == s[i-2] && s[i] == s[i-3] {
+			run = true
+			break
+		}
+	}
+	if !run {
+		return s
+	}
 	out := make([]byte, 0, len(s))
 	for i := 0; i < len(s); i++ {
 		if i < 3 || s[i] != s[i-1] || s[i] != s[i-2] || s[i] != s[i-3] {
@@ -118,7 +134,11 @@ func hasCommonSubstring(s1, s2 string) bool {
 	j := 0
 	s1Len := len(s1)
 	s2Len := len(s2)
-	hashes := make([]uint32, (spamSumLength - (rollingWindow - 1)))
+	var hashes [spamSumLength - (rollingWindow - 1)]uint32
+	// filter is a 512-bit set of the low bits of every window hash of s1.
+	// A window of s2 whose hash is not in the set cannot match, so the
+	// inner loop is skipped for most windows.
+	var filter [8]uint64
 	if s1Len > spamSumLength || s2Len > spamSumLength {
 		return false
 	}
@@ -131,7 +151,9 @@ func hasCommonSubstring(s1, s2 string) bool {
 	}
 	for i = rollingWindow - 1; i < s1Len; i++ {
 		state.rollHash(s1[i])
-		hashes[i-(rollingWindow-1)] = state.rollSum()
+		h := state.rollSum()
+		hashes[i-(rollingWindow-1)] = h
+		filter[(h>>6)&7] |= 1 << (h & 63)
 	}
 	s1Len -= (rollingWindow - 1)
 	state.rollReset()
@@ -141,6 +163,9 @@ func hasCommonSubstring(s1, s2 string) bool {
 	for j = 0; j < s2Len-(rollingWindow-1); j++ {
 		state.rollHash(s2[j+(rollingWindow-1)])
 		var h = state.rollSum()
+		if filter[(h>>6)&7]&(1<<(h&63)) == 0 {
+			continue
+		}
 		for i = 0; i < s1Len; i++ {
 			if hashes[i] == h && s1[i:i+rollingWindow] == s2[j:j+rollingWindow] {
 				return true
