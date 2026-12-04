@@ -167,7 +167,7 @@ func (state *ssdeepState) processByte(b byte) {
 }
 
 func (state *ssdeepState) isStartBlockFull() bool {
-	return state.totalSize > uint64(state.blocks[state.iStart].blockSize*spamSumLength) &&
+	return state.totalSize > uint64(state.blocks[state.iStart].blockSize)*spamSumLength &&
 		len(state.blocks[state.iStart+1].hashString) >= halfspamSumLength
 }
 
