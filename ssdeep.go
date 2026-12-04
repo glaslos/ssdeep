@@ -74,10 +74,12 @@ const (
 )
 
 // sumHashLanes applies sumHash to 8 packed hash values at once.
-// (h*0x93)%64 == (h*19)%64 == (16h + 2h + h)%64; masking each term keeps
-// every lane below 0x100 so no carry crosses into the next lane.
+// (h*0x93)%64 == (h*19)%64 == (16h + 3h)%64. Each lane stays below 0x100
+// (at most 0x30 + 3*63 = 237), so no carry crosses into the next lane.
 func sumHashLanes(w, cb uint64) uint64 {
-	t := ((w << 4) & 0x3030303030303030) + ((w << 1) & 0x3e3e3e3e3e3e3e3e) + w
+	// Every lane is below 64, so 3*w is below 192 in every lane and needs no
+	// mask; only 16*w moves bits into the next lane and needs one.
+	t := ((w << 4) & 0x3030303030303030) + w*3
 	return (t ^ cb) & laneLow6
 }
 
@@ -247,11 +249,15 @@ func (state *ssdeepState) writeTail(r []byte) {
 	for i := rollingWindow; i < len(r); i++ {
 		b := r[i]
 		cb := uint64(b&0x3f) * laneOnes
-		a0, a1 = sumHashLanes(a0, cb), sumHashLanes(a1, cb)
-		b0, b1 = sumHashLanes(b0, cb), sumHashLanes(b1, cb)
-		for w := lo + 2; w <= hi; w++ {
-			state.h1[w] = sumHashLanes(state.h1[w], cb)
-			state.h2[w] = sumHashLanes(state.h2[w], cb)
+		a0, b0 = sumHashLanes(a0, cb), sumHashLanes(b0, cb)
+		// Often all active blocks are in word lo. Then word lo+1 holds only
+		// inactive blocks, which a fork sets again before they are used.
+		if hi > lo {
+			a1, b1 = sumHashLanes(a1, cb), sumHashLanes(b1, cb)
+			for w := lo + 2; w <= hi; w++ {
+				state.h1[w] = sumHashLanes(state.h1[w], cb)
+				state.h2[w] = sumHashLanes(state.h2[w], cb)
+			}
 		}
 		// Same steps as rollHash, with r[i-rollingWindow] as the old byte.
 		h2 += rollingWindow*uint32(b) - h1

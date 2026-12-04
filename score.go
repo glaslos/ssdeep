@@ -129,22 +129,27 @@ func scoreDistance(h1, h2 string, blockSize int) int {
 	}
 	return d
 }
+
+// filterWords is the size of the filter in hasCommonSubstring, in 64-bit words.
+const filterWords = 64
+
 func hasCommonSubstring(s1, s2 string) bool {
 	i := 0
 	j := 0
 	s1Len := len(s1)
 	s2Len := len(s2)
-	var hashes [spamSumLength - (rollingWindow - 1)]uint32
-	// filter is a 512-bit set of the low bits of every window hash of s1.
-	// A window of s2 whose hash is not in the set cannot match, so the
-	// inner loop is skipped for most windows.
-	var filter [8]uint64
 	if s1Len > spamSumLength || s2Len > spamSumLength {
 		return false
 	}
 	if s1Len < rollingWindow || s2Len < rollingWindow {
 		return false
 	}
+	var hashes [spamSumLength - (rollingWindow - 1)]uint32
+	// filter is a set of the low 12 bits of every window hash of s1. A
+	// window of s2 whose hash is not in the set cannot match, so the inner
+	// loop is skipped for most windows. On the hashes in ssdeep_results.json,
+	// 1 in 84 windows gets past 4096 bits; 512 bits let 1 in 16 through.
+	var filter [filterWords]uint64
 	// The rolling hash of each 7-byte window, computed as rollHash does but
 	// with s[i-rollingWindow] as the byte that leaves the window.
 	var r1, r2, r3 uint32
@@ -160,7 +165,7 @@ func hasCommonSubstring(s1, s2 string) bool {
 		if i >= rollingWindow-1 {
 			h := r1 + r2 + r3
 			hashes[i-(rollingWindow-1)] = h
-			filter[(h>>6)&7] |= 1 << (h & 63)
+			filter[(h>>6)%filterWords] |= 1 << (h & 63)
 		}
 	}
 	s1Len -= (rollingWindow - 1)
@@ -178,7 +183,7 @@ func hasCommonSubstring(s1, s2 string) bool {
 			continue
 		}
 		h := r1 + r2 + r3
-		if filter[(h>>6)&7]&(1<<(h&63)) == 0 {
+		if filter[(h>>6)%filterWords]&(1<<(h&63)) == 0 {
 			continue
 		}
 		start := j - (rollingWindow - 1)

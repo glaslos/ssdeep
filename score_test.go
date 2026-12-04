@@ -1,6 +1,8 @@
 package ssdeep
 
 import (
+	"os"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -170,4 +172,32 @@ func BenchmarkDistanceNoMatch(b *testing.B) {
 			b.Fatal(err)
 		}
 	}
+}
+
+// BenchmarkDistanceRealPairs runs Distance on all pairs of the first 128
+// hashes in ssdeep_results.json. Most pairs have no common substring, as in a
+// real search, so this measures the early exits more than the edit distance.
+// One op is all 16384 pairs; ns/pair is the time for one Distance call.
+func BenchmarkDistanceRealPairs(b *testing.B) {
+	raw, err := os.ReadFile("ssdeep_results.json")
+	if err != nil {
+		b.Fatal(err)
+	}
+	hashes := regexp.MustCompile(`\d+:[A-Za-z0-9+/]*:[A-Za-z0-9+/]*`).FindAllString(string(raw), -1)
+	if len(hashes) < 128 {
+		b.Fatalf("found %d hashes, want at least 128", len(hashes))
+	}
+	hashes = hashes[:128]
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		for _, h1 := range hashes {
+			for _, h2 := range hashes {
+				if _, err := Distance(h1, h2); err != nil {
+					b.Fatal(err)
+				}
+			}
+		}
+	}
+	b.ReportMetric(float64(b.Elapsed().Nanoseconds())/float64(b.N*len(hashes)*len(hashes)), "ns/pair")
 }

@@ -238,10 +238,16 @@ func TestIsStartBlockFullNoOverflow(t *testing.T) {
 	}
 }
 
-// benchFuzzyBytes hashes size bytes of fixed pseudo-random data.
-func benchFuzzyBytes(b *testing.B, size int) {
+// benchFuzzyBytes hashes size bytes of fixed pseudo-random data. With text
+// set, the bytes come from a small alphabet, as in text files.
+func benchFuzzyBytes(b *testing.B, size int, text bool) {
 	data := make([]byte, size)
 	rand.New(rand.NewSource(1)).Read(data)
+	if text {
+		for i := range data {
+			data[i] = "the quick brown fox jumps over a lazy dog\n"[data[i]%42]
+		}
+	}
 	b.SetBytes(int64(size))
 	b.ReportAllocs()
 	b.ResetTimer()
@@ -252,9 +258,10 @@ func benchFuzzyBytes(b *testing.B, size int) {
 	}
 }
 
-func BenchmarkFuzzyBytes64K(b *testing.B) { benchFuzzyBytes(b, 64<<10) }
-func BenchmarkFuzzyBytes1M(b *testing.B)  { benchFuzzyBytes(b, 1<<20) }
-func BenchmarkFuzzyBytes64M(b *testing.B) { benchFuzzyBytes(b, 64<<20) }
+func BenchmarkFuzzyBytes64K(b *testing.B)    { benchFuzzyBytes(b, 64<<10, false) }
+func BenchmarkFuzzyBytes1M(b *testing.B)     { benchFuzzyBytes(b, 1<<20, false) }
+func BenchmarkFuzzyBytes64M(b *testing.B)    { benchFuzzyBytes(b, 64<<20, false) }
+func BenchmarkFuzzyBytesText1M(b *testing.B) { benchFuzzyBytes(b, 1<<20, true) }
 
 // TestIsTrigger compares isTrigger with the plain division and modulo test.
 func TestIsTrigger(t *testing.T) {
