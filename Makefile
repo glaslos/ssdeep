@@ -1,4 +1,4 @@
-VERSION := v1.0.0
+VERSION := v1.1.0
 NAME := ssdeep
 BUILDSTRING := $(shell git log --pretty=format:'%h' -n 1)
 VERSIONSTRING := $(VERSION)+$(BUILDSTRING)
