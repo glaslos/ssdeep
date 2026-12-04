@@ -210,3 +210,23 @@ func TestDigestLargeFile(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "3:tj1:n", digest)
 }
+
+// TestIsStartBlockFullNoOverflow checks that blockSize*spamSumLength is
+// computed in 64 bits, like reduce_border in the C implementation. In 32 bits
+// it wraps from block index 25 on, so the start block was dropped too early
+// for inputs larger than about 3 GB.
+func TestIsStartBlockFullNoOverflow(t *testing.T) {
+	for i := 0; i < numBlockhashes-1; i++ {
+		state := newSSDEEPState()
+		state.iStart = i
+		state.iEnd = i + 2
+		state.blocks[i+1].hashString = make([]byte, halfspamSumLength)
+		border := uint64(state.blocks[i].blockSize) * spamSumLength
+
+		state.totalSize = border
+		require.False(t, state.isStartBlockFull(), "index %d: totalSize equal to the border", i)
+
+		state.totalSize = border + 1
+		require.True(t, state.isStartBlockFull(), "index %d: totalSize above the border", i)
+	}
+}
