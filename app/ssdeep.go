@@ -60,7 +60,7 @@ func main() {
 		} else if err != nil {
 			fmt.Println(err)
 		} else {
-			fmt.Println("The files doesn't match")
+			fmt.Println("The files don't match")
 		}
 	} else {
 		if err != nil {
