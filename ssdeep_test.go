@@ -14,7 +14,7 @@ import (
 )
 
 func TestIntegrity(t *testing.T) {
-	rand.Seed(1)
+	r := rand.New(rand.NewSource(1))
 
 	fh, err := os.Open("ssdeep_results.json")
 	require.NoError(t, err)
@@ -30,7 +30,7 @@ func TestIntegrity(t *testing.T) {
 				i--
 			}
 			blob := make([]byte, size)
-			_, err = rand.Read(blob)
+			_, err = r.Read(blob)
 			require.NoError(t, err)
 			result, err := FuzzyBytes(blob)
 			require.NoError(t, err)
