@@ -174,9 +174,14 @@ func (state *ssdeepState) trigger(rh uint32) {
 		block := &state.blocks[i]
 		if rh%block.blockSize == (block.blockSize - 1) {
 			if len(block.hashString) == 0 {
+				// The largest block has no next block, but digest still needs
+				// the running hash that the next block would have (lasth in
+				// the C implementation). It is in the spare lane
+				// numBlockhashes, in the same word as the largest block, so
+				// it is updated together with that block.
+				setLane(&state.h1, state.iEnd, getLane(&state.h1, state.iEnd-1))
+				setLane(&state.h2, state.iEnd, getLane(&state.h2, state.iEnd-1))
 				if state.iEnd <= numBlockhashes-1 {
-					setLane(&state.h1, state.iEnd, getLane(&state.h1, state.iEnd-1))
-					setLane(&state.h2, state.iEnd, getLane(&state.h2, state.iEnd-1))
 					state.iEnd++
 				}
 			}
@@ -207,7 +212,9 @@ func (state *ssdeepState) trigger(rh uint32) {
 }
 
 func (state *ssdeepState) isStartBlockFull() bool {
-	return state.totalSize > uint64(state.blocks[state.iStart].blockSize)*spamSumLength &&
+	// The largest block has no next block to move on to.
+	return state.iStart+1 < numBlockhashes &&
+		state.totalSize > uint64(state.blocks[state.iStart].blockSize)*spamSumLength &&
 		len(state.blocks[state.iStart+1].hashString) >= halfspamSumLength
 }
 
@@ -313,12 +320,14 @@ func (state *ssdeepState) digest() (string, error) {
 		i--
 	}
 	var bl1 = state.blocks[i]
-	var bl2 = state.blocks[i+1]
+	// Without a next block, the second part has only the last character. For
+	// the largest block it comes from the spare lane that trigger sets up.
+	var bl2 blockHashState
 	var bl2Index = i + 1
-	if i >= state.iEnd-1 {
-		bl2 = state.blocks[i]
+	if i < state.iEnd-1 {
+		bl2 = state.blocks[i+1]
+	} else if i < numBlockhashes-1 {
 		bl2Index = i
-		bl2.hashString = append([]byte{}, bl1.hashString...)
 	}
 	var rh = state.rollingState.rollSum()
 
