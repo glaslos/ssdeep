@@ -323,3 +323,65 @@ func TestWriteChunks(t *testing.T) {
 		}
 	}
 }
+
+// largestBlockInput returns data with n trigger points for every block size,
+// the largest included.
+func largestBlockInput(n int, tail string) []byte {
+	// The rolling hash of these bytes is 3<<30 - 1.
+	window := []byte{132, 219, 158, 63, 29, 204, 169}
+	var data []byte
+	for i := 0; i < n; i++ {
+		for j := 0; j < 5+i%4; j++ {
+			data = append(data, byte(i*7+j*31))
+		}
+		data = append(data, window...)
+	}
+	return append(data, tail...)
+}
+
+// TestLargestBlockSize checks hashes with the largest block size. Real input
+// must be larger than 96 GiB for this, so the test starts with a large
+// totalSize. The expected values come from a separate model of the algorithm
+// that computes each block size on its own, as fuzzy.c defines it.
+func TestLargestBlockSize(t *testing.T) {
+	const zeros = "\x00\x00\x00\x00\x00\x00\x00" // makes the rolling hash zero
+	tests := []struct {
+		triggers int
+		tail     string
+		want     string
+	}{
+		{31, "tail", "192:R2KPlOH2v52CPtcfuPh2aP1Om22J2SP9e+R:R2KPlOWv52CPt+uPh2aP1OmvJ2SP9e+R"},
+		{32, "tail", "3221225472:R2KPlOWv52CPt+uPh2aP1OmvJ2SP9e+PR:x"},
+		{32, zeros, "3221225472:R2KPlOWv52CPt+uPh2aP1OmvJ2SP9e+P:"},
+		{40, "", "3221225472:R2KPlOWv52CPt+uPh2aP1OmvJ2SP9e+Px2qPFO2vn:v"},
+		{70, "tail", "3221225472:R2KPlOWv52CPt+uPh2aP1OmvJ2SP9e+Px2qPFO2vZ2iPN+OPB26PVOGvp2yPdeek:s"},
+		{70, zeros, "3221225472:R2KPlOWv52CPt+uPh2aP1OmvJ2SP9e+Px2qPFO2vZ2iPN+OPB26PVOGvp2yPdeee:"},
+	}
+	for _, tt := range tests {
+		data := largestBlockInput(tt.triggers, tt.tail)
+		for _, chunk := range []int{1, 10, len(data)} {
+			state := newSSDEEPState()
+			state.totalSize = blockMin<<(numBlockhashes-2)*spamSumLength + 1
+			for rest := data; len(rest) > 0; {
+				n := min(chunk, len(rest))
+				_, err := state.Write(rest[:n])
+				require.NoError(t, err)
+				rest = rest[n:]
+			}
+			got, err := state.digest()
+			require.NoError(t, err)
+			require.Equal(t, tt.want, got, "%d triggers, tail %q, chunks of %d", tt.triggers, tt.tail, chunk)
+		}
+	}
+}
+
+// TestInputAboveMaxSize checks that input above the maximum size gives an
+// error, also when the largest block is full.
+func TestInputAboveMaxSize(t *testing.T) {
+	state := newSSDEEPState()
+	state.totalSize = maxTotalSize
+	_, err := state.Write(largestBlockInput(70, ""))
+	require.NoError(t, err)
+	_, err = state.digest()
+	require.ErrorIs(t, err, ErrFileTooBig)
+}
