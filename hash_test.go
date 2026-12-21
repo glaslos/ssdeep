@@ -3,6 +3,7 @@ package ssdeep
 import (
 	"hash"
 	"io"
+	"math/rand"
 	"os"
 	"testing"
 
@@ -54,4 +55,27 @@ func TestHashWrite(t *testing.T) {
 
 	// compare hashes
 	require.Equal(t, h2, string(h1.Sum(nil)))
+}
+
+// TestSumKeepsState checks that Sum does not change the state, as hash.Hash
+// requires: a second Sum gives the same hash, and more data can follow.
+func TestSumKeepsState(t *testing.T) {
+	rng := rand.New(rand.NewSource(1))
+	for _, size := range []int{5000, 20000, 100000, 1 << 20} {
+		data := make([]byte, size)
+		rng.Read(data)
+		half := size / 2
+
+		h := New()
+		_, err := h.Write(data[:half])
+		require.NoError(t, err)
+		first := string(h.Sum(nil))
+		require.Equal(t, first, string(h.Sum(nil)), "size %d: second Sum", half)
+
+		_, err = h.Write(data[half:])
+		require.NoError(t, err)
+		want, err := FuzzyBytes(data)
+		require.NoError(t, err)
+		require.Equal(t, want, string(h.Sum(nil)), "size %d: Sum after more data", size)
+	}
 }

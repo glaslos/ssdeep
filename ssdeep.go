@@ -326,6 +326,12 @@ func (state *ssdeepState) digest() (string, error) {
 		bl2.hashString = bl2.hashString[:halfspamSumLength-1]
 	}
 
+	// The slices still share memory with state.blocks. Copy them, because the
+	// code below appends to them and encodes them in place, and digest must
+	// not change the state.
+	bl1.hashString = bytes.Clone(bl1.hashString)
+	bl2.hashString = bytes.Clone(bl2.hashString)
+
 	if rh != 0 {
 		bl1.hashString = append(bl1.hashString, getLane(&state.h1, i))
 		bl2.hashString = append(bl2.hashString, getLane(&state.h2, bl2Index))
